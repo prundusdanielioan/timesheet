@@ -240,12 +240,37 @@
     <script>
         const hoursInput = document.getElementById('hours');
         const paymentInput = document.getElementById('payment');
-        const hourlyRate = {{ hourly_rate }};
+        const dateInput = document.getElementById('date');
 
-        hoursInput.addEventListener('input', () => {
+        // Load rate history JSON and default rate from backend
+        const rateHistory = {{ rate_history_json | safe }};
+        const defaultHourlyRate = {{ default_hourly_rate }};
+
+        function getRateForDate(dateStr) {
+            if (!rateHistory || Object.keys(rateHistory).length === 0) {
+                return defaultHourlyRate;
+            }
+            const sortedDates = Object.keys(rateHistory).sort();
+            let activeRate = defaultHourlyRate;
+            for (const startDate of sortedDates) {
+                if (dateStr >= startDate) {
+                    activeRate = parseFloat(rateHistory[startDate]);
+                } else {
+                    break;
+                }
+            }
+            return activeRate;
+        }
+
+        function updatePayment() {
             const hrs = parseFloat(hoursInput.value) || 0;
-            paymentInput.value = (hrs * hourlyRate).toFixed(2);
-        });
+            const selectedDate = dateInput.value;
+            const activeRate = getRateForDate(selectedDate);
+            paymentInput.value = (hrs * activeRate).toFixed(2);
+        }
+
+        hoursInput.addEventListener('input', updatePayment);
+        dateInput.addEventListener('change', updatePayment);
 
         function editLog(date, hours, summary) {
             document.getElementById('date').value = date;

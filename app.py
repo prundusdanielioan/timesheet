@@ -16,6 +16,8 @@ except ImportError:
 
 load_dotenv()
 
+import json
+
 # Import split service modules
 from db import get_db_connection
 from pdf_service import generate_timesheet_pdf_data
@@ -23,6 +25,30 @@ from outlook_service import send_via_local_outlook
 
 app = Flask(__name__)
 app.secret_key = 'super_secret_dev_key' # for flash messages
+
+def get_hourly_rate_for_date(date_str):
+    rate_history_str = os.getenv("HOURLY_RATE_HISTORY")
+    if not rate_history_str:
+        return float(os.getenv("HOURLY_RATE", 35.0))
+    
+    try:
+        # Strip outer single quotes if present
+        if rate_history_str.startswith("'") and rate_history_str.endswith("'"):
+            rate_history_str = rate_history_str[1:-1]
+        history = json.loads(rate_history_str)
+        sorted_dates = sorted(history.keys())
+        
+        active_rate = float(os.getenv("HOURLY_RATE", 35.0))
+        for start_date in sorted_dates:
+            if date_str >= start_date:
+                active_rate = float(history[start_date])
+            else:
+                break
+        return active_rate
+    except Exception as e:
+        print(f"Error parsing HOURLY_RATE_HISTORY: {e}")
+        return float(os.getenv("HOURLY_RATE", 35.0))
+
 
 
 
@@ -65,23 +91,39 @@ def index():
     cal = calendar.Calendar(firstweekday=0)
     month_days = cal.monthdayscalendar(sel_year, sel_mon)
     
-    # Calculate working days (weekdays minus holidays that fall on weekdays)
+    # Calculate working days and estimated payment day-by-day (to account for rate history)
     import calendar as cal_mod
     num_days_in_month = cal_mod.monthrange(sel_year, sel_mon)[1]
     working_days = 0
+    estimated_payment = 0.0
     for d in range(1, num_days_in_month + 1):
         dt = date(sel_year, sel_mon, d)
-        if dt.weekday() < 5 and dt.isoformat() not in holidays:
+        dt_str = dt.isoformat()
+        if dt.weekday() < 5 and dt_str not in holidays:
             working_days += 1
+            day_rate = get_hourly_rate_for_date(dt_str)
+            if os.getenv("DAILY_AMOUNT"):
+                day_amount = float(os.getenv("DAILY_AMOUNT"))
+            else:
+                day_amount = day_rate * 8
+            estimated_payment += day_amount
     
     # Human-readable month label
     month_label = date(sel_year, sel_mon, 1).strftime('%B %Y')
     
-    daily_amount = float(os.getenv("DAILY_AMOUNT", hourly_rate * 8))
-    estimated_payment = working_days * daily_amount
     total_payment = month_totals['total_payment']
     progress_percent = (total_payment / estimated_payment * 100) if estimated_payment > 0 else 0.0
     progress_percent_clamped = min(progress_percent, 100.0)
+    
+    # Ensure rate_history_json is a valid clean JSON string for the JS block
+    rate_history_str = os.getenv("HOURLY_RATE_HISTORY", "{}")
+    if rate_history_str.startswith("'") and rate_history_str.endswith("'"):
+        rate_history_str = rate_history_str[1:-1]
+    try:
+        clean_history = json.loads(rate_history_str)
+    except Exception:
+        clean_history = {}
+    rate_history_json = json.dumps(clean_history)
     
     return render_template('index.html', logs=logs, today=today_str, hourly_rate=hourly_rate,
                            total_hours=month_totals['total_hours'],
@@ -100,7 +142,9 @@ def index():
                            estimated_payment=estimated_payment,
                            progress_percent=progress_percent,
                            progress_percent_clamped=progress_percent_clamped,
-                           default_recipients=os.getenv("DEFAULT_RECIPIENT_EMAILS", ""))
+                           default_recipients=os.getenv("DEFAULT_RECIPIENT_EMAILS", ""),
+                           default_hourly_rate=hourly_rate,
+                           rate_history_json=rate_history_json)
 
 @app.route('/api/azure-tasks')
 def fetch_azure_tasks():
@@ -144,8 +188,9 @@ def fetch_azure_tasks():
 def log_day():
     date = request.form.get('date')
     hours = request.form.get('hours', 8.0)
-    hourly_rate = float(os.getenv("HOURLY_RATE", 35.0))
-    payment = request.form.get('payment', float(hours) * hourly_rate)
+    active_rate = get_hourly_rate_for_date(date) if date else float(os.getenv("HOURLY_RATE", 35.0))
+    payment_form = request.form.get('payment')
+    payment = float(payment_form) if payment_form else float(hours) * active_rate
     tasks_summary = request.form.get('tasks_summary', '')
     
     if not date:
