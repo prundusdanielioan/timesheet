@@ -1,0 +1,19 @@
+{
+  "name": "timesheet-app",
+  "version": "1.0.0",
+  "description": "Timesheet Management Desktop App",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron ."
+  },
+  "keywords": [
+    "timesheet",
+    "electron",
+    "flask"
+  ],
+  "author": "",
+  "license": "ISC",
+  "devDependencies": {
+    "electron": "^34.2.0"
+  }
+}

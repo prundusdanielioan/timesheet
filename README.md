@@ -68,11 +68,17 @@ python init_db.py
 
 ### 4. Run
 
+#### Option A: Electron Desktop App (Recommended)
+```bash
+npm install
+npm start
+```
+
+#### Option B: Web Browser Mode
 ```bash
 python app.py
 ```
-
-Open **http://127.0.0.1:5001** in your browser.
+Open **http://127.0.0.1:5000** in your browser.
 
 ## Tech Stack
 

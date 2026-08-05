@@ -393,6 +393,8 @@ def merge_and_email():
 
 
 if __name__ == '__main__':
-    app.run(debug=True, port=5001)
+    port = int(os.getenv('PORT', 5001))
+    debug = os.getenv('FLASK_DEBUG', 'False').lower() in ('true', '1', 't')
+    app.run(host='127.0.0.1', port=port, debug=debug)
 
 
