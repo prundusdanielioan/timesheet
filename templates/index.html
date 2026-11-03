@@ -162,8 +162,13 @@
                             <div class="log-tasks">
                                 {{ log.tasks_summary }}
                             </div>
-                            <div class="log-actions" style="margin-top: 0.75rem; text-align: right;">
+                            <div class="log-actions" style="margin-top: 0.75rem; display: flex; justify-content: flex-end; gap: 0.5rem; align-items: center;">
                                 <button type="button" class="btn btn-sm btn-secondary" onclick="editLog('{{ log.date }}', {{ log.hours }}, `{{ log.tasks_summary | replace('`', '\\\\`') }}`)">✏️ Edit</button>
+                                <form action="/delete-log" method="POST" style="margin: 0; display: inline;" onsubmit="return confirm('Sigur doriți să ștergeți pontajul din data de {{ log.date }}?');">
+                                    <input type="hidden" name="date" value="{{ log.date }}">
+                                    <input type="hidden" name="month" value="{{ selected_month }}">
+                                    <button type="submit" class="btn btn-sm" style="background: rgba(239, 68, 68, 0.15); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.3); border-radius: 6px; padding: 4px 8px; cursor: pointer;">🗑️ Șterge</button>
+                                </form>
                             </div>
                         </div>
                         {% endfor %}

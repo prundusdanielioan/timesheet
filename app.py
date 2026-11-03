@@ -214,7 +214,25 @@ def log_day():
     except Exception as e:
         flash("Error saving log: " + str(e), "error")
         
-    return redirect('/')
+    return redirect(f'/?month={date[:7]}' if date else '/')
+
+
+@app.route('/delete-log', methods=['POST'])
+def delete_log():
+    date = request.form.get('date')
+    selected_month = request.form.get('month', date[:7] if date else '')
+    if date:
+        try:
+            conn = get_db_connection()
+            conn.execute('DELETE FROM logs WHERE date = ?', (date,))
+            conn.commit()
+            conn.close()
+            flash(f"Înregistrarea din {date} a fost ștearsă cu succes!", "success")
+        except Exception as e:
+            flash(f"Eroare la ștergerea înregistrării: {str(e)}", "error")
+            
+    return redirect(f'/?month={selected_month}' if selected_month else '/')
+
 
 
 
