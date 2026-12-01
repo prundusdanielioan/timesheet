@@ -81,9 +81,10 @@
                         <div class="form-group">
                             <div class="label-with-action">
                                 <label for="tasks_summary">Tasks / Epics Worked On</label>
-                                <button type="button" id="auto-fetch-btn" class="btn btn-sm btn-accent">✨ Auto-Fetch from Azure DevOps</button>
+                                <button type="button" id="auto-fetch-btn" class="btn btn-sm btn-accent" title="Tichetele pe care ai lucrat în ziua aleasă, după commit-urile și branch-urile tale din git, cu titlurile din Azure DevOps. Doar completează câmpul — nu salvează.">✨ Auto-Fetch for this day</button>
                             </div>
-                            <textarea id="tasks_summary" name="tasks_summary" rows="4" placeholder="Click 'Auto-Fetch' to grab your active Azure Devops tasks, or type manually..."></textarea>
+                            <textarea id="tasks_summary" name="tasks_summary" rows="4" placeholder="Click 'Auto-Fetch' to grab the tickets you worked on that day (from git), or type manually..."></textarea>
+                            <div id="fetch-status" class="fetch-status" style="display: none;"></div>
                         </div>
 
                         <button type="submit" class="btn btn-primary w-100">Save Timesheet Log</button>
@@ -332,6 +333,7 @@
                 formHoldsSavedLog = false;
             }
             updateFormTitle();
+            fetchStatus.style.display = 'none';
             document.getElementById('log-form').scrollIntoView({ behavior: 'smooth', block: 'center' });
             (log ? tasksInput : hoursInput).focus({ preventScroll: true });
         }
@@ -346,49 +348,80 @@
         updatePayment();
         updateFormTitle();
 
+        const fetchStatus = document.getElementById('fetch-status');
+
+        function showFetchStatus(message, isError = false) {
+            fetchStatus.textContent = message;
+            fetchStatus.classList.toggle('fetch-status-error', isError);
+            fetchStatus.style.display = 'block';
+        }
+
+        function ticketIdOf(task) {
+            const match = task.match(/\b(\d{4,5}):/);
+            return match ? match[1] : null;
+        }
+
+        // Adds only tickets whose id is not in the text yet, so edits already made in the box survive.
+        function appendTasks(tasks) {
+            const existing = tasksInput.value.trim();
+            const fresh = tasks.filter(task => {
+                const id = ticketIdOf(task);
+                return id ? !new RegExp(`\\b${id}\\b`).test(existing) : !existing.includes(task);
+            });
+            if (fresh.length > 0) {
+                tasksInput.value = existing ? `${existing}; ${fresh.join('; ')}` : fresh.join('; ');
+            }
+            return fresh.length;
+        }
+
         document.getElementById('auto-fetch-btn').addEventListener('click', async () => {
             const btn = document.getElementById('auto-fetch-btn');
-            const summaryBox = document.getElementById('tasks_summary');
-            
+            const originalLabel = btn.innerHTML;
+            const day = dateInput.value;
+
             btn.innerHTML = '⏳ Fetching...';
             btn.disabled = true;
-            
+            fetchStatus.style.display = 'none';
+
             try {
-                const response = await fetch('/api/azure-tasks');
+                const response = await fetch(`/api/day-tasks?date=${encodeURIComponent(day)}`);
                 const data = await response.json();
-                
-                if (response.ok) {
-                    const existing = summaryBox.value.trim();
-                    const newTasks = data.tasks;
-                    
-                    if (existing) {
-                        const existingTasks = existing.split(',').map(t => t.trim());
-                        const incomingTasks = newTasks.split(',').map(t => t.trim());
-                        const unique = incomingTasks.filter(t => !existingTasks.includes(t));
-                        
-                        if (unique.length > 0) {
-                            summaryBox.value = existing + ', ' + unique.join(', ');
-                            btn.innerHTML = `✅ Added ${unique.length} new`;
-                        } else {
-                            btn.innerHTML = '✅ Already up to date';
-                        }
+
+                if (!response.ok) {
+                    showFetchStatus(`Nu am putut lua task-urile: ${data.error || response.status}`, true);
+                } else if (data.ticket_ids.length === 0 && Object.keys(data.held_back).length === 0 && day === todayStr) {
+                    const boardResponse = await fetch('/api/azure-tasks');
+                    const board = await boardResponse.json();
+                    if (!boardResponse.ok) {
+                        showFetchStatus(`Nicio activitate git azi, iar board-ul nu a răspuns: ${board.error}`, true);
                     } else {
-                        summaryBox.value = newTasks;
-                        btn.innerHTML = '✅ Fetched!';
+                        const added = appendTasks(board.tasks);
+                        showFetchStatus(`Nicio activitate git azi încă — am luat tichetele din coloana „Engineering (PR)”: ${added} adăugate.`);
                     }
                 } else {
-                    summaryBox.value = 'Error fetching tasks: ' + (data.error || 'Unknown error');
-                    btn.innerHTML = '❌ Failed';
+                    const added = appendTasks(data.tasks);
+                    const heldBack = Object.entries(data.held_back).map(([id, runDay]) => `${id} (${runDay})`);
+                    let message = data.tasks.length === 0
+                        ? `Nicio activitate de logat pe ${day}.`
+                        : `Pe ${day}: ${data.ticket_ids.join(', ')} — ${added} adăugate, ${data.tasks.length - added} existau deja.`;
+                    if (data.from_schedule.length > 0) {
+                        message += ` Incluse pentru că task-ul lor programat rulează în ziua asta: ${data.from_schedule.join(', ')}.`;
+                    }
+                    if (heldBack.length > 0) {
+                        message += ` Lăsate pentru ziua în care rulează task-ul programat: ${heldBack.join(', ')}.`;
+                    }
+                    if (data.not_found.length > 0) {
+                        message += ` Negăsite în DevOps (ignorate): ${data.not_found.join(', ')}.`;
+                    }
+                    data.warnings.forEach(warning => { message += ` ⚠️ ${warning}`; });
+                    showFetchStatus(message, data.warnings.length > 0);
                 }
             } catch (err) {
-                summaryBox.value = 'Network error fetching tasks.';
-                btn.innerHTML = '❌ Error';
-            }
-            
-            setTimeout(() => {
-                btn.innerHTML = '✨ Auto-Fetch from Azure DevOps';
+                showFetchStatus('Network error fetching tasks.', true);
+            } finally {
+                btn.innerHTML = originalLabel;
                 btn.disabled = false;
-            }, 3000);
+            }
         });
 
         // PDF Merger client-side logic

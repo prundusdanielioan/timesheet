@@ -11,6 +11,8 @@ load_dotenv()
 
 from holidays_ro import get_holidays_for_month
 from azure_service import AzureDevOpsService
+from git_activity import get_repo_paths, get_ticket_ids_for_day
+from scheduled_tasks import get_scheduled_runs, apply_schedule
 from db import get_db_connection
 from pdf_service import generate_timesheet_pdf_data
 from outlook_service import compose_in_outlook
@@ -155,19 +157,49 @@ def index():
                            default_hourly_rate=hourly_rate,
                            rate_history=get_rate_history())
 
+def get_azure_service():
+    return AzureDevOpsService(os.getenv("AZURE_ORGANIZATION"), os.getenv("AZURE_PROJECT"), os.getenv("AZURE_PAT_TOKEN"))
+
+
+@app.route('/api/day-tasks')
+def fetch_day_tasks():
+    """Tickets worked on that day according to git, titled from Azure DevOps. Read-only: fills the form, saves nothing."""
+    day_str = request.args.get('date', '')
+    try:
+        day = date.fromisoformat(day_str)
+    except ValueError:
+        return jsonify({"error": f"Invalid date: {day_str!r}"}), 400
+    if not get_repo_paths():
+        return jsonify({"error": "GIT_REPO_PATHS is not set in .env (e.g. GIT_REPO_PATHS=~/PhpstormProjects/Ongedo)."}), 400
+
+    warnings = []
+    try:
+        git_ticket_ids = get_ticket_ids_for_day(day)
+        try:
+            runs = get_scheduled_runs()
+        except (OSError, json.JSONDecodeError) as e:
+            runs = {}
+            warnings.append(f"Task-urile programate nu au putut fi citite ({e}); lista nu ține cont de ele.")
+        ticket_ids, held_back, from_schedule = apply_schedule(day, git_ticket_ids, runs)
+        titles = get_azure_service().get_work_item_titles(ticket_ids) if ticket_ids else {}
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+    return jsonify({
+        "tasks": [titles[ticket_id] for ticket_id in ticket_ids if ticket_id in titles],
+        "ticket_ids": ticket_ids,
+        "not_found": [ticket_id for ticket_id in ticket_ids if ticket_id not in titles],
+        "held_back": {ticket_id: run_day.isoformat() for ticket_id, run_day in held_back.items()},
+        "from_schedule": from_schedule,
+        "warnings": warnings,
+    })
+
+
 @app.route('/api/azure-tasks')
 def fetch_azure_tasks():
     try:
-        organization = os.getenv("AZURE_ORGANIZATION")
-        project = os.getenv("AZURE_PROJECT")
-        pat_token = os.getenv("AZURE_PAT_TOKEN")
         email = os.getenv("AZURE_EMAIL")
-
-        if not pat_token or pat_token == "your_pat_token_here":
-            return jsonify({"error": "Azure PAT Token not configured properly."}), 400
-
-        azure_service = AzureDevOpsService(organization, project, pat_token)
-        items = azure_service.get_my_active_tasks(email)
+        items = get_azure_service().get_my_active_tasks(email)
 
         # Filter out blocked or waiting items based on System.BoardColumn
         filtered_items = []
@@ -185,11 +217,7 @@ def fetch_azure_tasks():
 
             filtered_items.append(f"{item_type} {item_id}: {title}")
 
-        combined_string = ", ".join(filtered_items)
-        if not combined_string:
-            combined_string = "No active engineering tasks found today."
-
-        return jsonify({"tasks": combined_string})
+        return jsonify({"tasks": filtered_items})
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 

@@ -471,6 +471,17 @@ td .logged-dot, td .missing-dot {
     left: calc(50% + 5px);
 }
 
+.fetch-status {
+    margin-top: 0.5rem;
+    font-size: 0.8rem;
+    color: var(--text-secondary);
+    line-height: 1.4;
+}
+
+.fetch-status-error {
+    color: #f87171;
+}
+
 .btn-fill {
     background: rgba(251, 191, 36, 0.15);
     color: #fbbf24;

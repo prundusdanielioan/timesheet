@@ -6,8 +6,10 @@ Built with Flask + SQLite for personal use.
 
 ## Features
 
-- **Azure DevOps Integration** — Auto-fetch your active tasks from specific Kanban columns (Engineering PR).
-- **Smart Append** — Fetching tasks appends them to existing entries, avoiding duplicates.
+- **Tasks from git** — "Auto-Fetch for this day" lists the tickets you worked on that day: ticket ids from your own commits (by author date; PR merge commits ignored) and from branches you had checked out for at least 15 minutes, in any worktree of the repos in `GIT_REPO_PATHS`. Titles come from Azure DevOps. It only fills the form; nothing is saved until you click Save. With no git activity today it falls back to your tickets in the "Engineering (PR)" board column.
+- **Scheduled publishing** — A ticket with a one-time Claude scheduled task (e.g. `pr-8288-…`, which re-dates, pushes and opens the PR) counts on the day that task runs: earlier days (up to 14) leave it out, and the run day includes it even without a commit that day. Ticket ids are read from the task id. The schedule comes from the Claude desktop app's `scheduled-tasks.json` (override with `SCHEDULED_TASKS_FILE`).
+- **Azure DevOps Auth** — Uses `AZURE_PAT_TOKEN`, and when that is missing or expired, a token from `az login` (`az account get-access-token`).
+- **Smart Append** — Fetching tasks appends only tickets whose id is not in the text yet, so your edits survive.
 - **Daily Logging** — Log hours, tasks, and auto-calculate payment based on a configurable hourly rate.
 - **Edit Logs** — Click "Edit" on any entry, or any day in the calendar, to load it into the form with its saved hours, payment and tasks.
 - **Missing Days** — Past working days with no entry are highlighted in the calendar; "Completează zile lipsă" fills them with 8h, the rate for that date and the tasks of the previous logged day.
@@ -61,6 +63,8 @@ DEFAULT_RECIPIENT_EMAILS="client1@example.com, accounting@example.com"
 | `COMPANY_NAME` | Company name (used in PDF export filename and email subject) |
 | `LOCAL_EXPORT_DIR` | Optional. Path to save copies of your PDFs (e.g. your local OneDrive directory) |
 | `DEFAULT_RECIPIENT_EMAILS` | Optional. Comma-separated list of default emails to pre-populate in the UI |
+| `GIT_REPO_PATHS` | Optional. Comma-separated git repositories to read your daily ticket activity from, e.g. `~/PhpstormProjects/Ongedo` |
+| `SCHEDULED_TASKS_FILE` | Optional. Path to the Claude desktop app's `scheduled-tasks.json` (found automatically under `~/Library/Application Support/Claude`) |
 | `HOURLY_RATE_HISTORY` | Optional. JSON map of start date → hourly rate, e.g. `'{"2026-01-01": 35}'` |
 | `COUNT_HOLIDAYS_AS_WORKING_DAYS` | Optional, default `true`. Set to `false` to leave Romanian public holidays out of the working days, the estimate and the missing days |
 | `BACKUP_DIR` | Optional. Folder for the daily database copies (default `LOCAL_EXPORT_DIR/timesheet-backups`; no backup when neither is set) |
