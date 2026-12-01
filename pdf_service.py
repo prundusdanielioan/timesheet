@@ -23,8 +23,20 @@ def sanitize_pdf_text(text):
         text = text.replace(uni_char, ascii_char)
     return text.encode('latin-1', 'replace').decode('latin-1')
 
+UNICODE_FONT_FILES = {
+    "": "/System/Library/Fonts/Supplemental/Arial.ttf",
+    "B": "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
+}
+
+def _setup_font(pdf):
+    """Returns (font family, text cleaner). The core Helvetica font only covers Latin-1, so names like Ć or ș would print as '?'."""
+    if all(os.path.exists(path) for path in UNICODE_FONT_FILES.values()):
+        for style, path in UNICODE_FONT_FILES.items():
+            pdf.add_font("ArialUnicode", style, path)
+        return "ArialUnicode", lambda text: text or ""
+    return "Helvetica", sanitize_pdf_text
+
 def generate_timesheet_pdf_data(selected_month):
-    consultant_name = sanitize_pdf_text(os.getenv("CONSULTANT_NAME", "Consultant"))
     company_name = sanitize_pdf_text(os.getenv("COMPANY_NAME", "Company"))
     
     try:
@@ -43,16 +55,18 @@ def generate_timesheet_pdf_data(selected_month):
     conn.close()
     
     pdf = FPDF()
+    font_family, clean_text = _setup_font(pdf)
+    consultant_name = clean_text(os.getenv("CONSULTANT_NAME", "Consultant"))
     pdf.add_page()
     pdf.set_auto_page_break(auto=True, margin=15)
-    
+
     # Title
-    pdf.set_font("Helvetica", "B", 18)
+    pdf.set_font(font_family, "B", 18)
     pdf.cell(0, 12, f"Timesheet - {month_label}", new_x="LMARGIN", new_y="NEXT", align="C")
     pdf.ln(4)
-    
+
     # Consultant name
-    pdf.set_font("Helvetica", "", 11)
+    pdf.set_font(font_family, "", 11)
     pdf.cell(0, 8, f"Consultant: {consultant_name}", new_x="LMARGIN", new_y="NEXT")
     pdf.ln(6)
     
@@ -65,7 +79,7 @@ def generate_timesheet_pdf_data(selected_month):
     
     # Styles
     headings_style = FontFace(
-        family="Helvetica",
+        family=font_family,
         emphasis="B",
         size_pt=10,
         color=(255, 255, 255),
@@ -101,14 +115,14 @@ def generate_timesheet_pdf_data(selected_month):
             tasks_text = log['tasks_summary'] or ''
             raw_tasks = pattern.split(tasks_text)
             tasks_lines = [t.strip() for t in raw_tasks if t.strip()]
-            tasks_multiline = sanitize_pdf_text('\n'.join(tasks_lines)) if tasks_lines else ''
+            tasks_multiline = clean_text('\n'.join(tasks_lines)) if tasks_lines else ''
             
             bg_color = (240, 240, 250) if fill else (255, 255, 255)
-            row_style = FontFace(family="Helvetica", size_pt=9, fill_color=bg_color)
+            row_style = FontFace(family=font_family, size_pt=9, fill_color=bg_color)
             
             row = table.row()
             row.cell(log['date'], style=row_style, align="CENTER")
-            row.cell(str(log['hours']), style=row_style, align="CENTER")
+            row.cell(f"{log['hours']:g}", style=row_style, align="CENTER")
             row.cell(f"{log['payment']:.2f}", style=row_style, align="CENTER")
             row.cell(tasks_multiline, style=row_style, align="LEFT")
             
@@ -116,7 +130,7 @@ def generate_timesheet_pdf_data(selected_month):
             
         # Totals Row
         total_style = FontFace(
-            family="Helvetica",
+            family=font_family,
             emphasis="B",
             size_pt=10,
             color=(255, 255, 255),
@@ -124,7 +138,7 @@ def generate_timesheet_pdf_data(selected_month):
         )
         row = table.row()
         row.cell("TOTAL", style=total_style, align="CENTER")
-        row.cell(str(total_hours), style=total_style, align="CENTER")
+        row.cell(f"{total_hours:g}", style=total_style, align="CENTER")
         row.cell(f"{total_payment:.2f}", style=total_style, align="CENTER")
         row.cell("", style=total_style)
         

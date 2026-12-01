@@ -60,8 +60,8 @@
             <div class="left-column" style="display: flex; flex-direction: column; gap: 2rem;">
                 <!-- Left Panel: Log New Day -->
                 <div class="panel glass-panel">
-                    <h2>Log Today's Work</h2>
-                    <form action="/log" method="POST" class="log-form">
+                    <h2 id="log-form-title">Log Today's Work</h2>
+                    <form action="/log" method="POST" class="log-form" id="log-form">
                         <div class="form-group">
                             <label for="date">Date</label>
                             <input type="date" id="date" name="date" value="{{ today }}" required>
@@ -133,6 +133,13 @@
                             <input type="text" id="recipient_emails" name="recipient_emails" placeholder="exemplu1@gmail.com, exemplu2@gmail.com" value="{{ default_recipients }}">
                         </div>
 
+                        <div class="form-group checkbox-group" style="display: flex; align-items: center; gap: 0.5rem;">
+                            <input type="checkbox" id="send_now" name="send_now" value="true" style="width: auto; height: auto; cursor: pointer;">
+                            <label for="send_now" style="margin-bottom: 0; cursor: pointer; color: var(--text-primary); font-size: 0.95rem; font-weight: normal;">
+                                Trimite direct, fără să deschid draftul în Outlook
+                            </label>
+                        </div>
+
                         <div id="merge-error" class="alert alert-error" style="display: none; padding: 0.75rem; margin-bottom: 1rem; font-size: 0.9rem;"></div>
                         <div id="merge-success-msg" class="alert alert-success" style="display: none; padding: 0.75rem; margin-bottom: 1rem; font-size: 0.9rem;"></div>
 
@@ -141,7 +148,7 @@
                         </button>
 
                         <button type="button" id="merge-email-btn" class="btn btn-secondary w-100" style="margin-top: 0.75rem; display: flex; align-items: center; justify-content: center; gap: 0.5rem;">
-                            <span>✉️ Merge & Send Email</span>
+                            <span id="merge-email-label">✉️ Merge & Open Email in Outlook</span>
                         </button>
                     </form>
                 </div>
@@ -163,7 +170,7 @@
                                 {{ log.tasks_summary }}
                             </div>
                             <div class="log-actions" style="margin-top: 0.75rem; display: flex; justify-content: flex-end; gap: 0.5rem; align-items: center;">
-                                <button type="button" class="btn btn-sm btn-secondary" onclick="editLog('{{ log.date }}', {{ log.hours }}, `{{ log.tasks_summary | replace('`', '\\\\`') }}`)">✏️ Edit</button>
+                                <button type="button" class="btn btn-sm btn-secondary edit-log-btn" data-date="{{ log.date }}">✏️ Edit</button>
                                 <form action="/delete-log" method="POST" style="margin: 0; display: inline;" onsubmit="return confirm('Sigur doriți să ștergeți pontajul din data de {{ log.date }}?');">
                                     <input type="hidden" name="date" value="{{ log.date }}">
                                     <input type="hidden" name="month" value="{{ selected_month }}">
@@ -186,7 +193,14 @@
             <div class="calendar-header">
                 <h2>📅 {{ current_month }}</h2>
                 <div class="calendar-header-meta">
-                    <span class="working-days-badge">{{ working_days }} zile lucrătoare</span>
+                    {% if missing_dates %}
+                    <form action="/fill-missing" method="POST" style="margin: 0;"
+                          onsubmit="return confirm('Completez {{ missing_dates|length }} zile nelogate (zilele {% for d in missing_dates %}{{ d[8:] }}{% if not loop.last %}, {% endif %}{% endfor %}) cu 8h? Task-urile se copiază din ziua logată anterior.');">
+                        <input type="hidden" name="month" value="{{ selected_month }}">
+                        <button type="submit" class="btn btn-sm btn-fill" title="{{ missing_dates|join(', ') }}">⚡ Completează {{ missing_dates|length }} {{ 'zi' if missing_dates|length == 1 else 'zile' }} lipsă</button>
+                    </form>
+                    {% endif %}
+                    <span class="working-days-badge"{% if holidays_counted %} title="Sărbătorile legale din zilele lucrătoare sunt numărate ca zile de lucru (COUNT_HOLIDAYS_AS_WORKING_DAYS)"{% endif %}>{{ working_days }} zile lucrătoare{% if holidays_counted %} (incl. {{ holidays_counted }} {{ 'sărbătoare' if holidays_counted == 1 else 'sărbători' }}){% endif %}</span>
                     <span class="estimated-money-badge">Estimate: {{ '{:,.2f}'.format(estimated_payment) }} EUR</span>
                 </div>
             </div>
@@ -222,11 +236,14 @@
                             {% set is_logged = day_str in logged_dates %}
                             {% set is_today = day_str == today %}
                             {% set is_weekend = loop.index >= 6 %}
-                            <td class="cal-day{% if is_holiday %} holiday{% endif %}{% if is_logged %} logged{% endif %}{% if is_today %} today{% endif %}{% if is_weekend %} weekend{% endif %}"
-                                {% if is_holiday %}title="{{ holidays[day_str] }}"{% endif %}>
+                            {% set is_missing = day_str in missing_dates %}
+                            <td class="cal-day{% if is_holiday %} holiday{% endif %}{% if is_logged %} logged{% endif %}{% if is_missing %} missing{% endif %}{% if is_today %} today{% endif %}{% if is_weekend %} weekend{% endif %}"
+                                data-date="{{ day_str }}"
+                                title="{% if is_holiday %}{{ holidays[day_str] }} · {% endif %}{% if is_logged %}Editează {{ day_str }}{% elif is_missing %}Nelogat — click ca să loghezi {{ day_str }}{% else %}Loghează {{ day_str }}{% endif %}">
                                 {{ day }}
                                 {% if is_holiday %}<span class="holiday-dot"></span>{% endif %}
                                 {% if is_logged %}<span class="logged-dot"></span>{% endif %}
+                                {% if is_missing %}<span class="missing-dot"></span>{% endif %}
                             </td>
                         {% endif %}
                         {% endfor %}
@@ -237,6 +254,7 @@
             <div class="calendar-legend">
                 <span><span class="legend-dot holiday-dot"></span> Zi libera</span>
                 <span><span class="legend-dot logged-dot"></span> Logged</span>
+                <span><span class="legend-dot missing-dot"></span> Nelogat</span>
                 <span><span class="legend-dot today-dot"></span> Azi</span>
             </div>
         </div>
@@ -247,9 +265,15 @@
         const paymentInput = document.getElementById('payment');
         const dateInput = document.getElementById('date');
 
+        const tasksInput = document.getElementById('tasks_summary');
+        const formTitle = document.getElementById('log-form-title');
+        const todayStr = '{{ today }}';
+
         // Load rate history JSON and default rate from backend
-        const rateHistory = {{ rate_history_json | safe }};
+        const rateHistory = {{ rate_history | tojson }};
         const defaultHourlyRate = {{ default_hourly_rate }};
+        const logsByDate = {{ logs_by_date | tojson }};
+        let formHoldsSavedLog = false;
 
         function getRateForDate(dateStr) {
             if (!rateHistory || Object.keys(rateHistory).length === 0) {
@@ -274,17 +298,53 @@
             paymentInput.value = (hrs * activeRate).toFixed(2);
         }
 
-        hoursInput.addEventListener('input', updatePayment);
-        dateInput.addEventListener('change', updatePayment);
-
-        function editLog(date, hours, summary) {
-            document.getElementById('date').value = date;
-            hoursInput.value = hours;
-            const event = new Event('input');
-            hoursInput.dispatchEvent(event);
-            document.getElementById('tasks_summary').value = summary;
-            window.scrollTo({ top: 0, behavior: 'smooth' });
+        function updateFormTitle() {
+            const dateStr = dateInput.value;
+            if (logsByDate[dateStr]) {
+                formTitle.textContent = `✏️ Edit ${dateStr}`;
+            } else if (dateStr === todayStr) {
+                formTitle.textContent = "Log Today's Work";
+            } else {
+                formTitle.textContent = `Log ${dateStr}`;
+            }
         }
+
+        hoursInput.addEventListener('input', updatePayment);
+        dateInput.addEventListener('change', () => {
+            updatePayment();
+            updateFormTitle();
+        });
+
+        function loadDay(dateStr) {
+            dateInput.value = dateStr;
+            const log = logsByDate[dateStr];
+            if (log) {
+                hoursInput.value = log.hours;
+                paymentInput.value = Number(log.payment).toFixed(2);
+                tasksInput.value = log.tasks_summary;
+                formHoldsSavedLog = true;
+            } else {
+                if (formHoldsSavedLog) {
+                    hoursInput.value = '8.0';
+                    tasksInput.value = '';
+                }
+                updatePayment();
+                formHoldsSavedLog = false;
+            }
+            updateFormTitle();
+            document.getElementById('log-form').scrollIntoView({ behavior: 'smooth', block: 'center' });
+            (log ? tasksInput : hoursInput).focus({ preventScroll: true });
+        }
+
+        document.querySelectorAll('.edit-log-btn').forEach(btn => {
+            btn.addEventListener('click', () => loadDay(btn.dataset.date));
+        });
+        document.querySelectorAll('.cal-day[data-date]').forEach(cell => {
+            cell.addEventListener('click', () => loadDay(cell.dataset.date));
+        });
+
+        updatePayment();
+        updateFormTitle();
 
         document.getElementById('auto-fetch-btn').addEventListener('click', async () => {
             const btn = document.getElementById('auto-fetch-btn');
@@ -527,6 +587,10 @@
 
         // Handle merge and email button click
         const mergeEmailBtn = document.getElementById('merge-email-btn');
+        document.getElementById('send_now').addEventListener('change', (e) => {
+            document.getElementById('merge-email-label').textContent =
+                e.target.checked ? '✉️ Merge & Send Email Now' : '✉️ Merge & Open Email in Outlook';
+        });
         mergeEmailBtn?.addEventListener('click', async (e) => {
             e.preventDefault();
             
@@ -534,6 +598,7 @@
             mergeSuccess.style.display = 'none';
             
             const prependTimesheet = document.getElementById('prepend_timesheet').checked;
+            const sendNow = document.getElementById('send_now').checked;
             const recipientEmails = document.getElementById('recipient_emails').value.trim();
             
             if (!recipientEmails) {
@@ -549,10 +614,11 @@
             // Set loading state
             const originalBtnHtml = mergeEmailBtn.innerHTML;
             mergeEmailBtn.disabled = true;
-            mergeEmailBtn.innerHTML = '⏳ Trimitere email... Vă rugăm așteptați...';
-            
+            mergeEmailBtn.innerHTML = sendNow ? '⏳ Trimitere email... Vă rugăm așteptați...' : '⏳ Pregătesc draftul în Outlook...';
+
             const formData = new FormData();
             formData.append('prepend_timesheet', prependTimesheet);
+            formData.append('send_now', sendNow);
             formData.append('selected_month', mergeForm.querySelector('input[name="selected_month"]').value);
             formData.append('recipient_emails', recipientEmails);
             

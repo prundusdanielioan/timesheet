@@ -9,14 +9,16 @@ Built with Flask + SQLite for personal use.
 - **Azure DevOps Integration** — Auto-fetch your active tasks from specific Kanban columns (Engineering PR).
 - **Smart Append** — Fetching tasks appends them to existing entries, avoiding duplicates.
 - **Daily Logging** — Log hours, tasks, and auto-calculate payment based on a configurable hourly rate.
-- **Edit Logs** — Click "Edit" on any entry to modify it.
-- **PDF Export** — Generate a clean PDF timesheet for the selected month, named `Timesheet {Company} {Month Year}.pdf`.
+- **Edit Logs** — Click "Edit" on any entry, or any day in the calendar, to load it into the form with its saved hours, payment and tasks.
+- **Missing Days** — Past working days with no entry are highlighted in the calendar; "Completează zile lipsă" fills them with 8h, the rate for that date and the tasks of the previous logged day.
+- **PDF Export** — Generate a clean PDF timesheet for the selected month, named `Timesheet {Company} {Month Year}.pdf`. Uses macOS Arial so names like Ć or ș print correctly (falls back to Latin-1 Helvetica elsewhere).
 - **Local OneDrive Sync** — Automatically saves copies of generated/merged PDFs to a configured local OneDrive path (which syncs to the cloud in the background).
 - **Glue PDFs Together** — Merges multiple PDFs (such as invoices, receipts, or attachments) with or without your monthly timesheet into a single PDF.
-- **macOS Outlook Email Integration** — Sends the merged/exported documents automatically via your local **Microsoft Outlook** desktop client on macOS (supports multiple recipient addresses).
+- **macOS Outlook Email Integration** — Opens the merged documents as a draft in your local **Microsoft Outlook** desktop client on macOS, ready to review and send (supports multiple recipient addresses). Tick "Trimite direct" to send without the draft.
+- **Database Backup** — After every save, delete or fill, a dated copy of `timesheet.db` is written to `BACKUP_DIR` (default `LOCAL_EXPORT_DIR/timesheet-backups`); the last 30 days are kept.
 - **Month Navigation** — Browse between months with ◀ / ▶ arrows.
 - **Romanian Holidays** — Visual calendar with national holidays (including Orthodox Easter calculation).
-- **Working Days Counter** — Automatically calculates working days excluding weekends and holidays.
+- **Working Days Counter** — Counts weekdays as working days, public holidays included unless `COUNT_HOLIDAYS_AS_WORKING_DAYS=false`.
 - **Monthly Summary & Progress** — Dashboard banner with color-coded stats: days (blue), hours (purple), total EUR (green), and earnings progress bar.
 - **Modern UI** — Glassmorphism dark theme with responsive layout and global top alerts.
 
@@ -59,6 +61,10 @@ DEFAULT_RECIPIENT_EMAILS="client1@example.com, accounting@example.com"
 | `COMPANY_NAME` | Company name (used in PDF export filename and email subject) |
 | `LOCAL_EXPORT_DIR` | Optional. Path to save copies of your PDFs (e.g. your local OneDrive directory) |
 | `DEFAULT_RECIPIENT_EMAILS` | Optional. Comma-separated list of default emails to pre-populate in the UI |
+| `HOURLY_RATE_HISTORY` | Optional. JSON map of start date → hourly rate, e.g. `'{"2026-01-01": 35}'` |
+| `COUNT_HOLIDAYS_AS_WORKING_DAYS` | Optional, default `true`. Set to `false` to leave Romanian public holidays out of the working days, the estimate and the missing days |
+| `BACKUP_DIR` | Optional. Folder for the daily database copies (default `LOCAL_EXPORT_DIR/timesheet-backups`; no backup when neither is set) |
+| `TIMESHEET_DB_PATH` | Optional. Use another SQLite file instead of `timesheet.db` (handy for trying things on a copy) |
 
 ### 3. Initialize Database
 

@@ -395,7 +395,7 @@ input:focus, textarea:focus {
 }
 
 .cal-day {
-    cursor: default;
+    cursor: pointer;
 }
 
 .cal-day:hover {
@@ -419,13 +419,24 @@ input:focus, textarea:focus {
     font-weight: 600;
 }
 
+.cal-day.missing {
+    background: rgba(251, 191, 36, 0.12);
+    color: #fbbf24;
+    font-weight: 600;
+    box-shadow: inset 0 0 0 1px rgba(251, 191, 36, 0.45);
+}
+
 .cal-day.today {
     outline: 2px solid var(--accent-color);
     outline-offset: -2px;
     font-weight: 700;
 }
 
-.holiday-dot, .logged-dot, .today-dot {
+.cal-day:hover {
+    box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.35);
+}
+
+.holiday-dot, .logged-dot, .today-dot, .missing-dot {
     display: inline-block;
     width: 6px;
     height: 6px;
@@ -445,15 +456,30 @@ input:focus, textarea:focus {
     background: var(--accent-color);
 }
 
-td .holiday-dot, td .logged-dot {
+.missing-dot {
+    background: #fbbf24;
+}
+
+td .holiday-dot, td .logged-dot, td .missing-dot {
     position: absolute;
     bottom: 3px;
     left: 50%;
     transform: translateX(-50%);
 }
 
-td .logged-dot {
+td .logged-dot, td .missing-dot {
     left: calc(50% + 5px);
+}
+
+.btn-fill {
+    background: rgba(251, 191, 36, 0.15);
+    color: #fbbf24;
+    border: 1px solid rgba(251, 191, 36, 0.35);
+}
+
+.btn-fill:hover {
+    background: rgba(251, 191, 36, 0.25);
+    transform: translateY(-1px);
 }
 
 .calendar-legend {
