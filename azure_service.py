@@ -1,35 +1,44 @@
 import os
+import json
 import time
 import shutil
 import base64
 import subprocess
+from datetime import datetime
 import requests
 
 AZURE_DEVOPS_RESOURCE = "499b84ac-1321-427f-aa17-267ca6975798"
-AZ_TOKEN_REUSE_SECONDS = 30 * 60
+# az hands out its cached token until it is within minutes of expiring, so reuse it only up to then.
+TOKEN_EXPIRY_MARGIN_SECONDS = 5 * 60
 
-_az_token_cache = {"token": None, "fetched_at": 0.0}
+_az_token_cache = {"token": None, "expires_at": 0.0}
 
 
 class AzureDevOpsAuthError(RuntimeError):
     pass
 
 
-def _az_access_token():
-    if _az_token_cache["token"] and time.time() - _az_token_cache["fetched_at"] < AZ_TOKEN_REUSE_SECONDS:
+def _az_access_token(force_refresh=False):
+    if (not force_refresh and _az_token_cache["token"]
+            and time.time() < _az_token_cache["expires_at"] - TOKEN_EXPIRY_MARGIN_SECONDS):
         return _az_token_cache["token"]
 
     az = shutil.which('az') or next((p for p in ('/opt/homebrew/bin/az', '/usr/local/bin/az') if os.path.exists(p)), None)
     if not az:
         raise AzureDevOpsAuthError("The PAT was rejected and the Azure CLI (az) is not installed to get a token instead.")
     result = subprocess.run(
-        [az, 'account', 'get-access-token', '--resource', AZURE_DEVOPS_RESOURCE, '--query', 'accessToken', '-o', 'tsv'],
+        [az, 'account', 'get-access-token', '--resource', AZURE_DEVOPS_RESOURCE, '-o', 'json'],
         capture_output=True, text=True,
     )
     if result.returncode != 0:
         raise AzureDevOpsAuthError(f"The PAT was rejected and `az account get-access-token` failed (try `az login`): {result.stderr.strip()}")
 
-    _az_token_cache.update(token=result.stdout.strip(), fetched_at=time.time())
+    token = json.loads(result.stdout)
+    if token.get('expires_on'):
+        expires_at = float(token['expires_on'])
+    else:
+        expires_at = datetime.strptime(token['expiresOn'], '%Y-%m-%d %H:%M:%S.%f').timestamp()
+    _az_token_cache.update(token=token['accessToken'], expires_at=expires_at)
     return _az_token_cache["token"]
 
 
@@ -64,12 +73,20 @@ class AzureDevOpsService:
                 response.raise_for_status()
                 return response
 
-        bearer_headers = {'Authorization': f'Bearer {_az_access_token()}', 'Content-Type': 'application/json'}
-        response = requests.request(method, url, headers=bearer_headers, allow_redirects=False, timeout=30, **kwargs)
+        response = self._bearer_request(_az_access_token(), method, url, **kwargs)
         if self._is_auth_failure(response):
-            raise AzureDevOpsAuthError(f"Azure DevOps refused both the PAT and the az token (HTTP {response.status_code}).")
+            response = self._bearer_request(_az_access_token(force_refresh=True), method, url, **kwargs)
+        if self._is_auth_failure(response):
+            raise AzureDevOpsAuthError(
+                f"Azure DevOps refused both the PAT and a fresh az token (HTTP {response.status_code}); try `az login`."
+            )
         response.raise_for_status()
         return response
+
+    @staticmethod
+    def _bearer_request(token, method, url, **kwargs):
+        headers = {'Authorization': f'Bearer {token}', 'Content-Type': 'application/json'}
+        return requests.request(method, url, headers=headers, allow_redirects=False, timeout=30, **kwargs)
 
     def test_connection(self):
         """Simple test to check if the connection works by fetching project details."""
